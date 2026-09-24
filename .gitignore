@@ -1,0 +1,8 @@
+bin/
+dist/
+.work/
+*.exe
+*.test
+.ghi/
+*.md
+!/README.md
