@@ -15,27 +15,45 @@ Download the archive for your platform from the [GitHub releases](https://github
 
 ## Use
 
-Run these commands from your Ghi project directory. `add` creates `mojave.json` and `mojave.lock` if they do not exist.
+Run these commands from your Ghi project directory. The first two lines show alternative ways to add the same example library. `add` creates `mojave.json` and `mojave.lock` if they do not exist.
 
 ```text
-mojave add arm092/http
-mojave add arm092/migrations https://github.com/arm092/ghi-migrations.git v0.2.0
+mojave add acme/http
+mojave add acme/http https://github.com/example-team/ghi-http.git v1.0.0
 mojave add go:modernc.org/sqlite@v1.59.0
 mojave install
 mojave update
-mojave remove arm092/migrations
+mojave remove acme/http
 mojave version
 ```
 
 `add` pins the selected Git commit and checksums. `install` replays the lock and does not follow a moved tag or branch. `update` explicitly resolves refs again. Git libraries can declare transitive Ghi and Go dependencies in their own `mojave.json`.
 
-The dependency key `owner/package` maps to the Ghi namespace `owner.package`. Mojave stores the exact key in the lock, installs source under `.ghi/packages/owner.package`, and rejects ambiguous or unsafe names. Existing dotted namespace keys and version 1 manifests and locks remain supported.
+The dependency key `owner/package` maps to the Ghi namespace `owner.package`. Mojave stores the exact key in the lock, installs source under `.ghi/packages/owner.package`, and rejects ambiguous or unsafe names. Explicit Git dependencies can also use dotted namespace keys.
 
 Mojave exports its Go API at `github.com/arm092/mojave/pkg/mojave`: `AddPublished`, `Add`, `Remove`, `Install`, `Update`, `AddGo`, `RemoveGo`, `SourceRoots`, and `GoModuleFiles`.
 
+## Required library name in Mojave 1.0
+
+Every Ghi library must commit a `mojave.json` at the root of the repository before tagging a release. For example, a library using the namespace `acme.http` declares its package name as follows.
+
+```json
+{
+  "version": 1,
+  "name": "acme/http",
+  "dependencies": {}
+}
+```
+
+The integer `version` is the manifest format. The Git tag identifies the library release. The registry maps the unique package name to its repository URL. Mojave compares the requested name with both the registry response and the manifest at the selected commit. Matching is case-sensitive. An explicit dotted dependency key such as `acme.http` can also reference `acme/http`.
+
+This is a breaking change for direct and transitive libraries, including explicit Git URLs and cached or locked installs. A missing manifest, empty name or mismatched name fails installation. A standalone application can still start with `mojave add` and no name. If you distribute it as a library, give it a name first. Native Go modules keep their existing naming rules.
+
+To migrate, publish a new tag with the correct name, starting with leaf dependencies. Update registry entries and consumer refs to use those tags, then regenerate affected locks with `mojave update`. Keep existing tags intact. Older Mojave clients reject the new field, so upgrade the CLI and any compiler embedding Mojave before using named libraries.
+
 ## Published packages
 
-At the time of the v0.2.0 release the registry runs locally only. Use the explicit repository form until the public service is available, or configure a local instance as shown below.
+Short installs require a running registry. You can configure a local instance as shown below.
 
 `mojave add OWNER/PACKAGE` requests `GET https://ghilang.org/api/v1/packages/OWNER/PACKAGE`. A 404 means the package is unpublished. Mojave never guesses a repository. Use `mojave add OWNER/PACKAGE REPOSITORY [REF]` or `mojave add NAMESPACE REPOSITORY [REF]` for any Git library, including private libraries. Both explicit forms bypass the registry.
 
@@ -45,12 +63,12 @@ The manifest records the repository and version tag. The lock records the commit
 
 ### Local integration check
 
-With the site running locally and its published Git tag accessible, run the following in an empty project using a newly built Mojave binary. Replace the sample port with the site's port. The override accepts only loopback HTTP(S) origins.
+With a local registry entry for the example package and an accessible Git tag containing its named manifest, run the following in an empty project using a newly built Mojave binary. Replace the sample port with the site's port. The override accepts only loopback HTTP(S) origins.
 
 ```powershell
 $env:MOJAVE_REGISTRY_URL = 'http://127.0.0.1:8787'
 try {
-    mojave add arm092/http
+    mojave add acme/http
 } finally {
     Remove-Item Env:MOJAVE_REGISTRY_URL
 }

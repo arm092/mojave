@@ -17,7 +17,7 @@ func run(ctx context.Context, args []string) error {
 		return nil
 	}
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
-		fmt.Println("Mojave – Ghi and Go dependencies\nUsage: mojave add OWNER/PACKAGE\n       mojave add OWNER/PACKAGE REPOSITORY [REF]\n       mojave add NAMESPACE REPOSITORY [REF]\n       mojave add go:MODULE[@VERSION]\n       mojave install\n       mojave update\n       mojave remove OWNER/PACKAGE|NAMESPACE|go:MODULE\n       mojave version\nRun in the project directory. Mojave creates mojave.json and mojave.lock when adding dependencies. Git REF defaults to HEAD; Go VERSION defaults to latest.")
+		fmt.Println("Mojave – Ghi and Go dependencies\nUsage: mojave add OWNER/PACKAGE\n       mojave add OWNER/PACKAGE REPOSITORY [REF]\n       mojave add NAMESPACE REPOSITORY [REF]\n       mojave add go:MODULE[@VERSION]\n       mojave install\n       mojave update\n       mojave remove OWNER/PACKAGE|NAMESPACE|go:MODULE\n       mojave version\nRun in the project directory. Mojave creates mojave.json and mojave.lock when adding dependencies. Each Ghi library must declare its name in mojave.json. Git REF defaults to HEAD; Go VERSION defaults to latest.")
 		return nil
 	}
 	root, e := os.Getwd()

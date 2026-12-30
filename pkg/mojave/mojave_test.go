@@ -32,10 +32,8 @@ func repo(t *testing.T, namespace string, deps map[string]Dependency) string {
 	d := t.TempDir()
 	gitTest(t, d, "init")
 	put(t, d, "lib.ghi", "namespace "+namespace+";\n")
-	if deps != nil {
-		b, _ := json.Marshal(Manifest{Version: 1, Dependencies: deps})
-		put(t, d, "mojave.json", string(b))
-	}
+	b, _ := json.Marshal(Manifest{Version: 1, Name: strings.Replace(namespace, ".", "/", 1), Dependencies: deps})
+	put(t, d, "mojave.json", string(b))
 	commit(t, d)
 	gitTest(t, d, "tag", "v1.0.0")
 	return d
@@ -298,4 +296,83 @@ func TestRejectsPortablePathCollision(t *testing.T) {
 	if e := Add(context.Background(), t.TempDir(), "lib", r, "HEAD"); e == nil {
 		t.Fatalf("reserved archive filename accepted: %v", e)
 	}
+}
+
+func TestRequiredPackageName(t *testing.T) {
+	dir := t.TempDir()
+	const name = "acme/http"
+	if _, err := readPackageManifest(dir, name); err == nil {
+		t.Fatal("accepted absent package manifest")
+	}
+	for _, data := range []string{`{}`, `{"name":null}`, `{"name":""}`, `{"name":"acme.http"}`, `{"name":"Acme/http"}`, `{"name":"other/http"}`, `{"name":"acme/../http"}`} {
+		put(t, dir, "mojave.json", data)
+		if _, err := readPackageManifest(dir, name); err == nil {
+			t.Errorf("accepted %s", data)
+		}
+	}
+}
+
+func TestPackageNameEnforcedForDirectAndTransitiveDependencies(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	put(t, root, "mojave.json", `{"version":1,"name":"local/app"}`)
+	leaf := repo(t, "acme.http", nil)
+	if err := Add(ctx, root, "other/http", leaf, "HEAD"); err == nil || !strings.Contains(err.Error(), "name conflict") {
+		t.Fatalf("wrong identity: %v", err)
+	}
+	put(t, leaf, "mojave.json", `{"version":1}`)
+	commit(t, leaf)
+	parent := repo(t, "vendor.bundle", map[string]Dependency{"acme/http": {Repository: leaf, Ref: "HEAD"}})
+	if err := Add(ctx, root, "vendor/bundle", parent, "HEAD"); err == nil || !strings.Contains(err.Error(), "non-empty name") {
+		t.Fatalf("unnamed transitive package: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "mojave.lock")); !os.IsNotExist(err) {
+		t.Fatal("failed add wrote a lock")
+	}
+	if err := Add(ctx, root, "acme/http", leaf, "v1.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	m, err := readManifest(root)
+	if err != nil || m.Name != "local/app" {
+		t.Fatalf("lost root name: %+v %v", m, err)
+	}
+}
+
+func TestOldLockCannotBypassPackageName(t *testing.T) {
+	ctx := t.Context()
+	root := t.TempDir()
+	r := repo(t, "acme.http", nil)
+	if err := Add(ctx, root, "acme/http", r, "HEAD"); err != nil {
+		t.Fatal(err)
+	}
+	var l Lock
+	if err := readJSON(filepath.Join(root, "mojave.lock"), &l); err != nil {
+		t.Fatal(err)
+	}
+	cache := filepath.Join(root, ".ghi", "packages", "acme.http")
+	for _, dir := range []string{cache, r} {
+		put(t, dir, "mojave.json", `{"version":1}`)
+	}
+	l.Packages[0].Commit = commit(t, r)
+	h, err := treeHash(cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Packages[0].Integrity = h
+	if err = writeJSON(filepath.Join(root, "mojave.lock"), l); err != nil {
+		t.Fatal(err)
+	}
+	check := func(err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), "non-empty name") {
+			t.Fatalf("expected missing name, got %v", err)
+		}
+	}
+	check(Install(ctx, root))
+	_, err = SourceRoots(root)
+	check(err)
+	if err = os.RemoveAll(cache); err != nil {
+		t.Fatal(err)
+	}
+	check(Install(ctx, root))
 }

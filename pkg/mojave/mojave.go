@@ -23,6 +23,7 @@ type Dependency struct {
 	Ref        string `json:"ref"`
 }
 type Manifest struct {
+	Name           string                `json:"name,omitempty"`
 	Version        int                   `json:"version"`
 	Dependencies   map[string]Dependency `json:"dependencies"`
 	GoDependencies map[string]string     `json:"goDependencies,omitempty"`
@@ -137,6 +138,11 @@ func readManifest(root string) (Manifest, error) {
 	if m.Version != 1 {
 		return m, fmt.Errorf("unsupported mojave.json version %d", m.Version)
 	}
+	if m.Name != "" {
+		if _, err := identityNamespace(m.Name); err != nil {
+			return m, fmt.Errorf("invalid mojave.json name: %w", err)
+		}
+	}
 	for name, d := range m.Dependencies {
 		if _, e = identityNamespace(name); e != nil {
 			return m, e
@@ -152,6 +158,26 @@ func readManifest(root string) (Manifest, error) {
 	}
 	return m, nil
 }
+
+// readPackageManifest binds the contents of a Git commit to the requested dependency.
+func readPackageManifest(root, name string) (Manifest, error) {
+	m, err := readManifest(root)
+	if err != nil {
+		return m, err
+	}
+	if m.Name == "" {
+		return m, fmt.Errorf("mojave.json requires a non-empty name for %q", name)
+	}
+	if m.Name == name {
+		return m, nil
+	}
+	// An explicit dotted namespace can refer to the corresponding qualified package.
+	if !strings.Contains(name, "/") && strings.Replace(m.Name, "/", ".", 1) == name {
+		return m, nil
+	}
+	return m, fmt.Errorf("package name conflict: requested %q but mojave.json declares %q", name, m.Name)
+}
+
 func manifestHash(m Manifest) string {
 	b, _ := json.Marshal(m)
 	h := sha256.Sum256(b)
@@ -280,8 +306,8 @@ func SourceRoots(root string) ([]SourceRoot, error) {
 	out := make([]SourceRoot, 0, len(l.Packages))
 	for _, p := range l.Packages {
 		path := filepath.Join(root, ".ghi", "packages", p.Namespace)
-		if e = verify(path, p.Integrity); e != nil {
-			return nil, fmt.Errorf("package %s: %w; restore the cache with mojave install after removing the damaged package directory", p.Namespace, e)
+		if e = verify(path, p); e != nil {
+			return nil, fmt.Errorf("package %s: %w", p.Namespace, e)
 		}
 		out = append(out, SourceRoot{p.Namespace, path})
 	}
@@ -336,7 +362,7 @@ func Install(ctx context.Context, root string) error {
 		for _, p := range l.Packages {
 			path := filepath.Join(root, ".ghi", "packages", p.Namespace)
 			if _, e = os.Lstat(path); e == nil {
-				if e = verify(path, p.Integrity); e != nil {
+				if e = verify(path, p); e != nil {
 					return fmt.Errorf("package %s: %w", p.Namespace, e)
 				}
 				continue
@@ -349,7 +375,7 @@ func Install(ctx context.Context, root string) error {
 			}
 			_, e = export(ctx, p.Repository, p.Commit, stage, "")
 			if e == nil {
-				e = verify(stage, p.Integrity)
+				e = verify(stage, p)
 			}
 			if e == nil {
 				e = os.Rename(stage, path)
@@ -510,7 +536,7 @@ func resolve(ctx context.Context, root string, m Manifest, old *Lock, published 
 		if keep && integrity != prev.Integrity {
 			return fmt.Errorf("package %s integrity mismatch against lock", name)
 		}
-		child, e := readManifest(path)
+		child, e := readPackageManifest(path, name)
 		if e != nil {
 			return fmt.Errorf("package %s: %w", name, e)
 		}
@@ -642,13 +668,18 @@ func treeHash(root string) (string, error) {
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
-func verify(root, expected string) error {
+func verify(root string, p LockedPackage) error {
 	actual, e := treeHash(root)
 	if e != nil {
 		return fmt.Errorf("integrity verification failed: %w", e)
 	}
-	if actual != expected {
+	if actual != p.Integrity {
 		return fmt.Errorf("integrity mismatch for %s", root)
 	}
-	return nil
+	name := p.Identity
+	if name == "" {
+		name = p.Namespace
+	}
+	_, e = readPackageManifest(root, name)
+	return e
 }

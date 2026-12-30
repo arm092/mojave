@@ -126,7 +126,7 @@ func TestNativeRequirementsFromGitLibrary(t *testing.T) {
 	p.add(t, "example.test/base", "v1.0.0", "")
 	p.add(t, "example.test/base", "v1.2.0", "")
 	library := repo(t, "library", nil)
-	if e := writeJSON(filepath.Join(library, "mojave.json"), Manifest{Version: 1, GoDependencies: map[string]string{"example.test/base": "v1.2.0"}}); e != nil {
+	if e := writeJSON(filepath.Join(library, "mojave.json"), Manifest{Version: 1, Name: "library", GoDependencies: map[string]string{"example.test/base": "v1.2.0"}}); e != nil {
 		t.Fatal(e)
 	}
 	commit(t, library)
