@@ -39,7 +39,7 @@ At the time of the v0.2.0 release the registry runs locally only. Use the explic
 
 `mojave add OWNER/PACKAGE` requests `GET https://ghilang.org/api/v1/packages/OWNER/PACKAGE`. A 404 means the package is unpublished. Mojave never guesses a repository. Use `mojave add OWNER/PACKAGE REPOSITORY [REF]` or `mojave add NAMESPACE REPOSITORY [REF]` for any Git library, including private libraries. Both explicit forms bypass the registry.
 
-The response must match the requested identity and supply an HTTPS GitHub URL of the form `https://github.com/OWNER/REPO.git` under the same owner. The selected version must appear in the list of canonical v-prefixed semantic versions. Mojave checks the Git tag against the published 40-character lowercase commit SHA before extracting the package.
+The response must match the requested identity and supply an HTTPS GitHub URL of the form `https://github.com/GITHUB_OWNER/REPO.git`. The package namespace is independent of the GitHub owner. For example, `acme/http` can point to `https://github.com/example-team/ghi-http.git`. The selected version must appear in the list of canonical v-prefixed semantic versions. Mojave checks the Git tag against the published 40-character lowercase commit SHA before extracting the package.
 
 The manifest records the repository and version tag. The lock records the commit and integrity hash. Neither `install` nor `update` queries the registry. Repeat the short add command to select a newly published version.
 

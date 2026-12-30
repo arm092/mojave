@@ -23,7 +23,7 @@ type publication struct {
 	Commit     string   `json:"commit"`
 }
 
-var githubRepository = regexp.MustCompile(`^https://github\.com/([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9_.-]{1,100})\.git$`)
+var githubRepository = regexp.MustCompile(`^https://github\.com/[A-Za-z0-9][A-Za-z0-9-]{0,38}/([A-Za-z0-9_.-]{1,100})\.git$`)
 var localRegistry = regexp.MustCompile(`^https?://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]{1,5})?$`)
 
 func (p publication) validate(name string) error {
@@ -31,8 +31,7 @@ func (p publication) validate(name string) error {
 		return fmt.Errorf("registry returned %q for %q", p.Name, name)
 	}
 	match := githubRepository.FindStringSubmatch(p.Repository)
-	owner, _, _ := strings.Cut(name, "/")
-	if match == nil || !strings.EqualFold(match[1], owner) || match[2] == "." || match[2] == ".." {
+	if match == nil || match[1] == "." || match[1] == ".." {
 		return fmt.Errorf("invalid GitHub repository for %s", name)
 	}
 	if !slices.Contains(p.Versions, p.Version) {

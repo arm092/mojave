@@ -18,7 +18,7 @@ func TestPublicationValidation(t *testing.T) {
 	if err := valid.validate(name); err != nil {
 		t.Fatal(err)
 	}
-	for _, url := range []string{"http://github.com/arm092/x.git", "https://github.com.evil.test/arm092/x.git", "https://user@github.com/arm092/x.git", "https://github.com/another/x.git", base + "../x.git", base + "x.git?foo", base + "x.git#tag", base + "%2Fx.git", "file:///x.git"} {
+	for _, url := range []string{"http://github.com/arm092/x.git", "https://github.com.evil.test/arm092/x.git", "https://user@github.com/arm092/x.git", "https://github.com/-invalid/x.git", base + "../x.git", base + "x.git?foo", base + "x.git#tag", base + "%2Fx.git", "file:///x.git"} {
 		p := valid
 		p.Repository = url
 		if p.validate(name) == nil {
@@ -40,7 +40,7 @@ func TestPublicationValidation(t *testing.T) {
 			t.Errorf("accepted %q", version)
 		}
 	}
-	if valid.validate("arm092/other") == nil {
+	if valid.validate("arm092/other") == nil || valid.validate("acme/http") == nil || valid.validate("Arm092/http") == nil {
 		t.Error("accepted wrong package")
 	}
 	valid.Versions = nil
@@ -52,14 +52,14 @@ func TestPublicationValidation(t *testing.T) {
 func TestPublishedTagAndLockedInstall(t *testing.T) {
 	ctx := context.Background()
 	project := t.TempDir()
-	local := repo(t, "arm092.http", nil)
+	local := repo(t, "acme.http", nil)
 	sha := gitTest(t, local, "rev-parse", "HEAD")
-	const name = "arm092/http"
+	const name = "acme/http"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" || r.RequestURI != "/api/v1/packages/arm092/http" {
+		if r.Method != "GET" || r.RequestURI != "/api/v1/packages/acme/http" {
 			t.Errorf("unexpected request %s %s", r.Method, r.RequestURI)
 		}
-		json.NewEncoder(w).Encode(publication{name, "https://github.com/arm092/ghi-http.git", "v1.0.0", []string{"v1.0.0"}, sha})
+		json.NewEncoder(w).Encode(publication{name, "https://github.com/example-team/ghi-http.git", "v1.0.0", []string{"v1.0.0"}, sha})
 	}))
 	defer server.Close()
 	t.Setenv("MOJAVE_REGISTRY_URL", server.URL)
@@ -93,8 +93,8 @@ func TestPublishedTagAndLockedInstall(t *testing.T) {
 	if err = Install(ctx, project); err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile(filepath.Join(project, ".ghi", "packages", "arm092.http", "lib.ghi"))
-	if err != nil || string(b) != "namespace arm092.http;\n" {
+	b, err := os.ReadFile(filepath.Join(project, ".ghi", "packages", "acme.http", "lib.ghi"))
+	if err != nil || string(b) != "namespace acme.http;\n" {
 		t.Fatalf("locked source %q: %v", b, err)
 	}
 }
