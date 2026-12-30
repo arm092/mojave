@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -82,5 +83,32 @@ func TestGoCommandsManageManifest(t *testing.T) {
 	}
 	if e := run(context.Background(), []string{"add", "go:../escape@v1.0.0"}); e == nil {
 		t.Fatal("invalid Go module accepted")
+	}
+}
+
+func TestShortAddRegistryErrors(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/packages/arm092/http":
+			http.NotFound(w, r)
+		case "/api/v1/packages/arm092/bad":
+			w.Write([]byte("{"))
+		case "/api/v1/packages/arm092/moved":
+			http.Redirect(w, r, "/api/v1/packages/arm092/http", 302)
+		default:
+			t.Errorf("unexpected request %s", r.URL)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("MOJAVE_REGISTRY_URL", server.URL)
+	for name, want := range map[string]string{"arm092/http": "mojave add arm092/http REPOSITORY [REF]", "arm092/bad": "invalid registry response", "arm092/moved": "HTTP 302", "arm092/../http": "invalid package identity", "arm092.http": "usage:"} {
+		if err := run(t.Context(), []string{"add", name}); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
+		t.Fatalf("unexpected project files: %v %v", entries, err)
 	}
 }

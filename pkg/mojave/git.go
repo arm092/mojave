@@ -37,7 +37,7 @@ func git(ctx context.Context, dir string, args ...string) ([]byte, error) {
 }
 
 // Export uses Git objects directly; it never checks out files or invokes package scripts.
-func export(ctx context.Context, repository, ref, destination string) (string, error) {
+func export(ctx context.Context, repository, ref, destination, expectedCommit string) (string, error) {
 	if e := validateDependency(Dependency{repository, ref}); e != nil {
 		return "", e
 	}
@@ -47,7 +47,11 @@ func export(ctx context.Context, repository, ref, destination string) (string, e
 	}
 	defer os.RemoveAll(tmp)
 	bare := filepath.Join(tmp, "repository.git")
-	if _, e = git(ctx, tmp, "clone", "--bare", "--no-local", "--", repository, bare); e != nil {
+	clone := []string{"clone", "--bare", "--no-local", "--", repository, bare}
+	if expectedCommit != "" {
+		clone = append([]string{"-c", "http.followRedirects=false"}, clone...)
+	}
+	if _, e = git(ctx, tmp, clone...); e != nil {
 		return "", fmt.Errorf("cannot clone %s (check repository access and Git installation): %w", repository, e)
 	}
 	b, e := git(ctx, bare, "rev-parse", "--verify", ref+"^{commit}")
@@ -57,6 +61,9 @@ func export(ctx context.Context, repository, ref, destination string) (string, e
 	commit := strings.TrimSpace(string(b))
 	if !commitRE.MatchString(commit) {
 		return "", fmt.Errorf("invalid Git commit %q", commit)
+	}
+	if expectedCommit != "" && commit != expectedCommit {
+		return "", fmt.Errorf("registry commit mismatch for %s: expected %s, got %s", ref, expectedCommit, commit)
 	}
 	entries, e := git(ctx, bare, "ls-tree", "-r", commit)
 	if e != nil {

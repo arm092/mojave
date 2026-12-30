@@ -296,11 +296,13 @@ func Add(ctx context.Context, root, name, repository, ref string) error {
 	if _, e := identityNamespace(name); e != nil {
 		return e
 	}
-	d := Dependency{repository, ref}
+	return add(ctx, root, name, Dependency{repository, ref}, nil)
+}
+func add(ctx context.Context, root, name string, d Dependency, published *publication) error {
 	if e := validateDependency(d); e != nil {
 		return e
 	}
-	return mutate(ctx, root, func(m *Manifest) error {
+	return mutateWithPublication(ctx, root, published, func(m *Manifest) error {
 		if m.Dependencies == nil {
 			m.Dependencies = map[string]Dependency{}
 		}
@@ -325,7 +327,7 @@ func Install(ctx context.Context, root string) error {
 			return e
 		}
 		if _, e = os.Stat(filepath.Join(root, "mojave.lock")); os.IsNotExist(e) {
-			return resolve(ctx, root, m, nil)
+			return resolve(ctx, root, m, nil, nil)
 		}
 		l, e := readLock(root, m)
 		if e != nil {
@@ -345,7 +347,7 @@ func Install(ctx context.Context, root string) error {
 			if e != nil {
 				return e
 			}
-			_, e = export(ctx, p.Repository, p.Commit, stage)
+			_, e = export(ctx, p.Repository, p.Commit, stage, "")
 			if e == nil {
 				e = verify(stage, p.Integrity)
 			}
@@ -361,6 +363,9 @@ func Install(ctx context.Context, root string) error {
 	})
 }
 func mutate(ctx context.Context, root string, change func(*Manifest) error, update bool) error {
+	return mutateWithPublication(ctx, root, nil, change, update)
+}
+func mutateWithPublication(ctx context.Context, root string, published *publication, change func(*Manifest) error, update bool) error {
 	return operation(ctx, root, func(root string) error {
 		m, e := readManifest(root)
 		if e != nil {
@@ -383,7 +388,7 @@ func mutate(ctx context.Context, root string, change func(*Manifest) error, upda
 				return e
 			}
 		}
-		return resolve(ctx, root, m, old)
+		return resolve(ctx, root, m, old, published)
 	})
 }
 func operation(ctx context.Context, root string, fn func(string) error) error {
@@ -428,7 +433,7 @@ func checkSafeDir(path string) error {
 	return nil
 }
 
-func resolve(ctx context.Context, root string, m Manifest, old *Lock) error {
+func resolve(ctx context.Context, root string, m Manifest, old *Lock, published *publication) error {
 	stage, e := os.MkdirTemp(filepath.Join(root, ".ghi"), "mojave-resolve-")
 	if e != nil {
 		return e
@@ -485,7 +490,16 @@ func resolve(ctx context.Context, root string, m Manifest, old *Lock) error {
 		if keep {
 			ref = prev.Commit
 		}
-		commit, e := export(ctx, d.Repository, ref, path)
+		// Check the actual tag even when a previous lock has the same ref.
+		expectedCommit := ""
+		if published != nil && published.Name == name {
+			expectedCommit = published.Commit
+			if keep && prev.Commit != published.Commit {
+				return fmt.Errorf("published commit for %s conflicts with lock", name)
+			}
+			ref = "refs/tags/" + d.Ref
+		}
+		commit, e := export(ctx, d.Repository, ref, path, expectedCommit)
 		if e != nil {
 			return fmt.Errorf("resolve %s: %w", name, e)
 		}
